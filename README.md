@@ -39,6 +39,11 @@ The app checks the installed launcher and only offers what it can do:
   `{"lockscreen_wallpaper": "<file or folder>", "launcher_logo": "<file>"}`. A missing key means the stock image.
   The app writes only those two keys, keeps every other entry and its order, replaces the file atomically, and
   refuses to touch a file that isn't a JSON object.
+- **Paths in the setting** are written as `/../../../../../../home/pi/...`. The launcher's LVGL has a single file
+  drive rooted at `/usr/share/APPLaunch/` and glues that root in front of every path, so a plain `/home/pi/x.png`
+  becomes `/usr/share/APPLaunch//home/pi/x.png` and silently fails (stock image on the lock screen, a black
+  start-up logo). The leading `/..` steps climb back out of that root and are no-ops from `/`, so the launcher's
+  own native checks see the same file. Settings written by 0.1.2 and earlier are rewritten on start.
 - **Images** (`src/model/wallpaper.*`, no LVGL): decoded with [stb_image](https://github.com/nothings/stb) (PNG,
   JPG, BMP, TGA; up to 36 MP), centre-cropped to the screen's shape and area-averaged down (bilinear up), saved as
   PNG because that's what the launcher decodes. Fitted copies live in `~/.local/share/czwall/`:

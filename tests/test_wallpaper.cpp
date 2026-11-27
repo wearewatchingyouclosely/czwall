@@ -192,7 +192,17 @@ int main() {
 
         const auto pics = list_pictures(paths);
         CHECK(choose_single(paths, pics[0], &err));
-        CHECK_EQ(read_setting(paths.config_json, kWallpaperKey), paths.wallpaper().string());
+        // Written in the launcher-openable form, which still names the same file natively.
+        const std::string written = read_setting(paths.config_json, kWallpaperKey);
+        CHECK_EQ(written, launcher_path(paths.wallpaper()));
+        CHECK_EQ(written.rfind("/../../../../../../", 0), size_t(0));
+        CHECK(fs::exists(written));
+        CHECK(fs::equivalent(written, paths.wallpaper()));
+        // What the launcher's LVGL does: glue its root in front. Must land on the same file
+        // (here with the test folder standing in for /usr/share/APPLaunch/).
+        CHECK(fs::exists(fs::path((dir / "a/b/c").string() + "/" + written)) || !fs::exists(dir / "a/b/c"));
+        fs::create_directories(dir / "a/b/c");
+        CHECK(fs::equivalent(fs::path((dir / "a/b/c").string() + "/" + written), paths.wallpaper()));
         auto cur = read_current(paths);
         CHECK(cur.lock == Current::Kind::Single);
         CHECK_EQ(cur.lock_source, std::string("b-sample.png"));
@@ -213,9 +223,23 @@ int main() {
         cur = read_current(paths);
         CHECK(cur.lock == Current::Kind::Stock && !cur.custom_logo);
 
+        // Settings written by 0.1.2 and earlier (plain paths) are upgraded; hand-set ones are left alone.
+        CHECK(write_setting(paths.config_json, kWallpaperKey, paths.lock_dir().string(), &err));
+        CHECK(write_setting(paths.config_json, kLogoKey, paths.logo().string(), &err));
+        CHECK(read_current(paths).lock == Current::Kind::Random);  // old form still recognised
+        CHECK(upgrade_settings(paths, &err));
+        CHECK_EQ(read_setting(paths.config_json, kWallpaperKey), launcher_path(paths.lock_dir()));
+        CHECK_EQ(read_setting(paths.config_json, kLogoKey), launcher_path(paths.logo()));
+        CHECK(!upgrade_settings(paths, &err));  // already upgraded: no change
+        CHECK(read_current(paths).lock == Current::Kind::Random);
+        CHECK(read_current(paths).custom_logo);
+        CHECK(choose_stock(paths, &err));
+        CHECK(choose_stock_logo(paths, &err));
+
         // Other keys and their order survive; a hand-set path is reported as Other.
         spit(paths.config_json, "{\n  \"zeta\": 1,\n  \"lockscreen_wallpaper\": \"/home/pi/x.png\",\n  \"alpha\": [1, 2]\n}\n");
         CHECK(read_current(paths).lock == Current::Kind::Other);
+        CHECK(!upgrade_settings(paths, &err));
         CHECK(choose_logo(paths, pics[0], &err));
         const std::string text = slurp(paths.config_json);
         CHECK(text.find("zeta") < text.find("lockscreen_wallpaper"));

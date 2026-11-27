@@ -339,6 +339,28 @@ bool write_setting(const fs::path& config_json, const char* key, const std::stri
     return write_atomic(config_json, j.dump(2) + "\n", error);
 }
 
+std::string launcher_path(const fs::path& native) {
+    const std::string p = native.lexically_normal().string();
+    return p.empty() || p.front() != '/' ? p : "/../../../../../.." + p;
+}
+
+bool upgrade_settings(const Paths& paths, std::string* error) {
+    bool changed = false;
+    const std::pair<const char*, std::vector<fs::path>> ours[] = {
+        {kWallpaperKey, {paths.wallpaper(), paths.lock_dir()}},
+        {kLogoKey, {paths.logo()}},
+    };
+    for (const auto& [key, targets] : ours) {
+        const std::string value = read_setting(paths.config_json, key);
+        for (const auto& t : targets) {
+            if (value.empty() || value == launcher_path(t) || !same_path(value, t)) continue;
+            if (!write_setting(paths.config_json, key, launcher_path(t), error)) return false;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 // ---- high-level actions --------------------------------------------------------------------------------
 
 Current read_current(const Paths& paths) {
@@ -359,11 +381,11 @@ Current read_current(const Paths& paths) {
 bool choose_single(const Paths& paths, const Picture& pic, std::string* error) {
     if (!fit_file(pic.source, paths.wallpaper(), kLockWidth, kLockHeight, error)) return false;
     if (!write_atomic(paths.data / "wallpaper.txt", pic.name + "\n", error)) return false;
-    return write_setting(paths.config_json, kWallpaperKey, paths.wallpaper().string(), error);
+    return write_setting(paths.config_json, kWallpaperKey, launcher_path(paths.wallpaper()), error);
 }
 
 bool choose_random(const Paths& paths, std::string* error) {
-    return write_setting(paths.config_json, kWallpaperKey, paths.lock_dir().string(), error);
+    return write_setting(paths.config_json, kWallpaperKey, launcher_path(paths.lock_dir()), error);
 }
 
 bool choose_stock(const Paths& paths, std::string* error) {
@@ -373,7 +395,7 @@ bool choose_stock(const Paths& paths, std::string* error) {
 bool choose_logo(const Paths& paths, const Picture& pic, std::string* error) {
     if (!fit_file(pic.source, paths.logo(), kLogoWidth, kLogoHeight, error)) return false;
     if (!write_atomic(paths.data / "logo.txt", pic.name + "\n", error)) return false;
-    return write_setting(paths.config_json, kLogoKey, paths.logo().string(), error);
+    return write_setting(paths.config_json, kLogoKey, launcher_path(paths.logo()), error);
 }
 
 bool choose_stock_logo(const Paths& paths, std::string* error) {

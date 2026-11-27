@@ -155,6 +155,13 @@ void WallpaperScreen::build() {
 // ---- preparing fitted copies ---------------------------------------------------------------------------
 
 void WallpaperScreen::start_sync() {
+    std::string upgrade_error;
+    if (model::upgrade_settings(paths_, &upgrade_error)) {
+        LOG_INFO("rewrote settings from an older version so the launcher can open them");
+        changed_ = true;  // restart on quit so the launcher picks them up
+    } else if (!upgrade_error.empty()) {
+        LOG_WARN("settings upgrade: {}", upgrade_error);
+    }
     pictures_ = model::list_pictures(paths_);
     current_ = model::read_current(paths_);
     rebuild_rows();

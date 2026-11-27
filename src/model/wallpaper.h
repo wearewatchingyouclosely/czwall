@@ -98,6 +98,16 @@ bool fit_file(const fs::path& src, const fs::path& dst, int w, int h, std::strin
 constexpr const char* kWallpaperKey = "lockscreen_wallpaper";
 constexpr const char* kLogoKey = "launcher_logo";
 
+// How a path is written into the setting so the launcher can open it. The launcher's LVGL has one file drive,
+// rooted at /usr/share/APPLaunch/, and glues that root in front of every path, so a plain /home/pi/x.png
+// becomes /usr/share/APPLaunch//home/pi/x.png and fails. Leading "/.." steps climb back out of that root
+// (six of them: deeper than it is), and from "/" they are no-ops, so native checks see the real file too.
+std::string launcher_path(const fs::path& native);
+
+// Rewrites settings this app wrote before 0.1.3 (plain absolute paths) in launcher_path() form.
+// Returns true if the file changed.
+bool upgrade_settings(const Paths& paths, std::string* error);
+
 // Value of `key` in config.json, or "" when the file, the key or valid JSON is missing.
 std::string read_setting(const fs::path& config_json, const char* key);
 // Sets `key` to `value`, or removes it when `value` is empty. Keeps every other entry and its order;
