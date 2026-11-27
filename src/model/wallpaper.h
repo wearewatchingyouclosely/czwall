@@ -10,7 +10,8 @@
  * to *.czwall-stock and puts symlinks there to /var/lib/czwall/{lockscreen,logo}.png, a folder the user owns.
  * Choosing an image writes a fitted PNG there; the launcher shows it after its next start.
  *
- * Random: a launcher-start hook (ExecStartPre=/usr/bin/czwall --at-launcher-start) copies a different picture
+ * Random: a per-user launcher-start hook (~/.config/systemd/user/APPLaunch.service.d/czwall-random.conf,
+ * ExecStartPre=-/usr/bin/czwall --at-launcher-start), written only while Random is on, copies a different picture
  * into place each time the launcher starts. With the locally patched launcher, which reads a folder from
  * ~/.config/APPLaunch/config.json -> "lockscreen_wallpaper", it changes on every lock instead.
  */
@@ -49,6 +50,11 @@ struct Paths {
     fs::path logo() const { return data / "logo.png"; }           // 0.1.x only: old logo copy (migrated)
     fs::path lock_target() const { return system_dir / "lockscreen.png"; }
     fs::path logo_target() const { return system_dir / "logo.png"; }
+    // Per-user drop-in for the launcher's service that runs `czwall --at-launcher-start`; only present while
+    // Random is on (without the per-lock folder support). Lives in the user's own systemd config.
+    fs::path start_hook() const {
+        return config_json.parent_path().parent_path() / "systemd/user/APPLaunch.service.d/czwall-random.conf";
+    }
     // The launcher's original images, moved aside at install (or the files themselves if not diverted).
     fs::path stock_lock() const;
     fs::path stock_logo() const;

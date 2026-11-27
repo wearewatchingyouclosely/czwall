@@ -37,10 +37,11 @@ your own in over SSH (`scp *.jpg cardputer:Wallpapers/`) or from a USB stick.
   **Uninstalling** (`postrm`) removes the links and puts the originals back.
 - **Choosing** a picture writes a fitted PNG into `/var/lib/czwall/` (no root needed) and the launcher shows it
   after it restarts. **Stock** copies the original back.
-- **Random** uses a drop-in for the launcher's user service,
-  `/usr/lib/systemd/user/APPLaunch.service.d/czwall-launcher-start.conf`:
-  `ExecStartPre=-/usr/bin/czwall --at-launcher-start` copies a different prepared picture into place (never the
-  same one twice in a row). It does nothing unless Random is on, and it can't stop the launcher from starting.
+- **Random**: while it's on, the app writes a per-user drop-in for the launcher's service,
+  `~/.config/systemd/user/APPLaunch.service.d/czwall-random.conf`, with
+  `ExecStartPre=-/usr/bin/czwall --at-launcher-start`. That copies a different prepared picture into place each
+  time the launcher starts (never the same one twice in a row). Choosing anything else deletes the file. The
+  leading `-` means it can never stop the launcher from starting.
 - **Per-lock Random**: newer launcher source reads `~/.config/APPLaunch/config.json` → `lockscreen_wallpaper`. A
   launcher that accepts a folder there (a local patch, for now) gets the prepared-pictures folder, written as
   `/../../../../../../home/...` because the launcher's LVGL prefixes `/usr/share/APPLaunch/` to every path

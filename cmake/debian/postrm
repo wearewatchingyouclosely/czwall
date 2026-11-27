@@ -3,6 +3,7 @@
 set -e
 
 IMGS=/usr/share/APPLaunch/share/images
+SYS=/var/lib/czwall
 
 unhook() {
     img="$IMGS/$1"
@@ -16,7 +17,11 @@ case "$1" in
     remove|purge)
         unhook lockscreen.png
         unhook logo_lcd.png
-        if [ "$1" = purge ]; then rm -rf /var/lib/czwall; fi
+        if [ "$1" = purge ]; then
+            # Only our two files, then the folder if nothing else is in it.
+            rm -f "$SYS/lockscreen.png" "$SYS/logo.png"
+            rmdir "$SYS" 2>/dev/null || true
+        fi
         ;;
 esac
 exit 0

@@ -231,8 +231,12 @@ int main() {
         CHECK(load_image(imgs / "logo_lcd.png", img, &err) && img.width == 320 && img.height == 170);
 
         // Random, stock launcher: a prepared picture is copied in now and at every launcher start.
+        CHECK(!fs::exists(paths.start_hook()));
         CHECK(choose_random(paths, false, &err));
         CHECK(read_current(paths).lock == Current::Kind::Random);
+        CHECK(fs::exists(paths.start_hook()));  // per-user drop-in, only while Random is on
+        CHECK(slurp(paths.start_hook()).find("ExecStartPre=-/usr/bin/czwall --at-launcher-start") != std::string::npos);
+        CHECK_EQ(paths.start_hook(), dir / ".config/systemd/user/APPLaunch.service.d/czwall-random.conf");
         CHECK(slurp(paths.lock_target()) == slurp(pics[0].fitted));  // only one prepared picture
         CHECK(read_setting(paths.config_json, kWallpaperKey).empty());
         // A second picture: the start hook never repeats the previous pick.
@@ -246,6 +250,7 @@ int main() {
         }
         // Random, patched launcher: also points the per-lock folder setting at the prepared pictures.
         CHECK(choose_random(paths, true, &err));
+        CHECK(!fs::exists(paths.start_hook()));  // per-lock folder needs no start hook
         const std::string written = read_setting(paths.config_json, kWallpaperKey);
         CHECK_EQ(written, launcher_path(paths.lock_dir()));
         CHECK(fs::equivalent(written, paths.lock_dir()));
@@ -257,6 +262,7 @@ int main() {
         CHECK(choose_stock_logo(paths, &err));
         cur = read_current(paths);
         CHECK(cur.lock == Current::Kind::Stock && !cur.custom_logo);
+        CHECK(!fs::exists(paths.start_hook()));
         CHECK(slurp(paths.lock_target()) == slurp(paths.stock_lock()));
         CHECK(slurp(paths.logo_target()) == slurp(paths.stock_logo()));
         CHECK(read_setting(paths.config_json, kWallpaperKey).empty());

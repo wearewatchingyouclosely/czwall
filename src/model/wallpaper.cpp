@@ -376,6 +376,20 @@ bool drop_our_setting(const Paths& paths, const char* key, std::string* error) {
     return write_setting(paths.config_json, key, "", error);
 }
 
+bool set_start_hook(const Paths& paths, bool on, std::string* error) {
+    std::error_code ec;
+    if (!on) {
+        fs::remove(paths.start_hook(), ec);
+        return true;
+    }
+    return write_atomic(paths.start_hook(),
+                        "# Written by Wallpaper Picker (czwall) while Random is on; removed when you pick something\n"
+                        "# else. Copies a different picture into place each time the launcher starts. The leading\n"
+                        "# \"-\" means it can never stop the launcher from starting.\n"
+                        "[Service]\nExecStartPre=-/usr/bin/czwall --at-launcher-start\n",
+                        error);
+}
+
 bool need_hook(const Paths& paths, std::string* error) {
     if (images_hooked(paths)) return true;
     if (error) *error = "Setup incomplete: reinstall the app";
@@ -421,7 +435,7 @@ bool choose_single(const Paths& paths, const Picture& pic, std::string* error) {
     if (!need_hook(paths, error)) return false;
     if (!fit_file(pic.source, paths.lock_target(), kLockWidth, kLockHeight, error)) return false;
     return set_name(paths.data / "wallpaper.txt", pic.name, error) &&
-           set_name(paths.data / "mode.txt", "single", error) &&
+           set_name(paths.data / "mode.txt", "single", error) && set_start_hook(paths, false, error) &&
            drop_our_setting(paths, kWallpaperKey, error);
 }
 
@@ -448,6 +462,8 @@ bool choose_random(const Paths& paths, bool per_lock, std::string* error) {
     if (!pick_random_now(paths, error)) return false;
     if (!set_name(paths.data / "wallpaper.txt", "", error) || !set_name(paths.data / "mode.txt", "random", error))
         return false;
+    // The per-lock folder already changes on every lock; the start hook is for launchers without it.
+    if (!set_start_hook(paths, !per_lock, error)) return false;
     return per_lock ? write_setting(paths.config_json, kWallpaperKey, launcher_path(paths.lock_dir()), error)
                     : drop_our_setting(paths, kWallpaperKey, error);
 }
@@ -456,7 +472,7 @@ bool choose_stock(const Paths& paths, std::string* error) {
     if (!need_hook(paths, error)) return false;
     if (!copy_atomic(paths.stock_lock(), paths.lock_target(), error)) return false;
     return set_name(paths.data / "wallpaper.txt", "", error) && set_name(paths.data / "mode.txt", "stock", error) &&
-           drop_our_setting(paths, kWallpaperKey, error);
+           set_start_hook(paths, false, error) && drop_our_setting(paths, kWallpaperKey, error);
 }
 
 bool choose_logo(const Paths& paths, const Picture& pic, std::string* error) {

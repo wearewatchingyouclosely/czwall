@@ -37,11 +37,6 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/samples/"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/APPLaunch/share/czwall/samples"
 )
 
-# Launcher-start hook for Random (a drop-in for the launcher's user service).
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/debian/czwall-launcher-start.conf"
-    DESTINATION "lib/systemd/user/APPLaunch.service.d"
-)
-
 install(FILES "${APP_GENERATED_DIR}/${PROJECT_NAME}.desktop"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/APPLaunch/applications"
 )

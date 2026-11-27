@@ -1,7 +1,7 @@
 {
   "app_name": "Wallpaper Picker",
   "package_name": "czwall",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Pick the lock-screen wallpaper and start-up logo from your own images",
   "store": {
     "summary": "Your own images as lock-screen wallpaper and start-up logo, or a random one",
