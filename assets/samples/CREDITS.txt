@@ -1,0 +1,12 @@
+tetons: Ansel Adams - National Archives 79-AA-G01.jpg
+  https://commons.wikimedia.org/wiki/File:Ansel_Adams_-_National_Archives_79-AA-G01.jpg
+  License: Public domain. Author: Ansel Adams. Credit: This tag does not indicate the copyright status of the attached work. A normal copyright tag is still required. See Comm
+aurora: Aurora Australis From ISS.JPG
+  https://commons.wikimedia.org/wiki/File:Aurora_Australis_From_ISS.JPG
+  License: Public domain. Author: ISS Expedition 23 crew. Credit: Mission: ISS023 Roll: E Frame: 58455 Mission ID on the Film or image: ISS023
+moraine: Moraine Lake 17092005.jpg
+  https://commons.wikimedia.org/wiki/File:Moraine_Lake_17092005.jpg
+  License: Public domain. Author: Gorgo. Credit: Photo taken by author
+earthrise: NASA-Apollo8-Dec24-Earthrise.jpg
+  https://commons.wikimedia.org/wiki/File:NASA-Apollo8-Dec24-Earthrise.jpg
+  License: Public domain. Author: NASA/Bill Anders. Credit: http://www.hq.nasa.gov/office/pao/History/alsj/a410/AS8-14-2383HR.jpg

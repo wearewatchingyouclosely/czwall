@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: MIT
  *
  * Trimmed from the CardputerZero Template: display + input setup and the main loop, with the template's
- * demo pages replaced by the All Apps list.
+ * demo pages replaced by the wallpaper picker.
  */
 
 #include "app.h"
 
-#include "all_apps_screen.h"
+#include "wallpaper_screen.h"
 #include "app_runner.h"
 #include "asset_manager.h"
 
@@ -20,6 +20,11 @@
 
 #if USE_DESKTOP
 #include "desktop_simulator_frame.h"
+#include "screenshot_service.h"
+
+#include <cstdlib>
+#include <sstream>
+#include <vector>
 #endif
 
 #if !USE_DESKTOP
@@ -44,7 +49,7 @@ namespace app {
 namespace {
 
 // The launcher's hold-ESC watchdog ends us with SIGTERM; turn that into a normal quit so a pending
-// launcher restart (for show/hide changes) still happens.
+// launcher restart (for new wallpaper settings) still happens.
 volatile std::sig_atomic_t g_terminate = 0;
 void on_terminate(int) { g_terminate = 1; }
 
@@ -54,7 +59,7 @@ void restart_launcher() {
 #if USE_DESKTOP
     LOG_INFO("simulator: would restart the launcher");
 #else
-    LOG_INFO("restarting the launcher to apply show/hide changes");
+    LOG_INFO("restarting the launcher to apply the new images");
     const auto r = platform::run_blocking(
         "XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user --no-block restart APPLaunch.service");
     // 143 = systemctl got SIGTERM as systemd stopped the unit it lives in: the restart is under way.
@@ -85,11 +90,34 @@ lv_display_t* init_device_display() {
 }
 #endif
 
+#if USE_DESKTOP
+// Simulator only: CZWALL_SIM_SCRIPT="x x enter shot p shot esc" replays keys (one every 400 ms, after the
+// images are prepared) and saves a screenshot at each "shot". "esc" is a held ESC, i.e. quit.
+struct SimScript {
+    std::vector<std::string> steps;
+    size_t next = 0;
+    view::WallpaperScreen* screen = nullptr;
+};
+
+void sim_step(lv_timer_t* t) {
+    auto* s = static_cast<SimScript*>(lv_timer_get_user_data(t));
+    if (s->screen->busy_preparing()) return;
+    if (s->next >= s->steps.size()) return;
+    const std::string& k = s->steps[s->next++];
+    if (k == "shot") {
+        const auto r = platform::screenshot::capture_active_screen();
+        LOG_INFO("sim screenshot: {}", r.success ? r.path : r.error);
+    } else if (k == "esc") s->screen->press(LV_KEY_ESC, true);
+    else if (k == "enter") s->screen->press(LV_KEY_ENTER);
+    else if (k.size() == 1) s->screen->press(static_cast<uint32_t>(k[0]));
+}
+#endif
+
 } // namespace
 
 int Application::run() {
     logger::Logger::init();
-    logger::Logger::set_tag("allapps");
+    logger::Logger::set_tag("czwall");
 
     lv_init();
     AssetManager assets;
@@ -106,11 +134,20 @@ int Application::run() {
     }
     view::apply_lvgl_theme(display, true, &lv_font_montserrat_14);
 
-    view::AllAppsScreen screen;
+    view::WallpaperScreen screen;
     screen.build();
 
-    LOG_INFO("All Apps started at {}x{}", lv_display_get_horizontal_resolution(display),
+    LOG_INFO("Wallpaper started at {}x{}", lv_display_get_horizontal_resolution(display),
              lv_display_get_vertical_resolution(display));
+#if USE_DESKTOP
+    SimScript script;
+    if (const char* text = std::getenv("CZWALL_SIM_SCRIPT"); text && *text) {
+        std::istringstream in(text);
+        for (std::string w; in >> w;) script.steps.push_back(w);
+        script.screen = &screen;
+        lv_timer_create(sim_step, 400, &script);
+    }
+#endif
     std::signal(SIGTERM, on_terminate);
     while (!screen.quit_requested() && !g_terminate
 #if USE_DESKTOP

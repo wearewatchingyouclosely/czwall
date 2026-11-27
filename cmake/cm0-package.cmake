@@ -32,6 +32,11 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/images/"
     PATTERN "czwall*.png"
 )
 
+# Public-domain sample photos (see CREDITS.txt), copied into ~/Wallpapers on first run.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/samples/"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/APPLaunch/share/czwall/samples"
+)
+
 install(FILES "${APP_GENERATED_DIR}/${PROJECT_NAME}.desktop"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/APPLaunch/applications"
 )
@@ -42,6 +47,10 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann/LICENSE.MIT"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}"
     RENAME "nlohmann-json-LICENSE.MIT"
+)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb/LICENSE"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}"
+    RENAME "stb-LICENSE"
 )
 
 set(CPACK_GENERATOR "DEB")

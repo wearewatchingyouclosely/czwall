@@ -1,76 +1,69 @@
-# All Apps
+# Wallpaper
 
-A CardputerZero launcher tile that lists **every** app the launcher knows about, including the ones switched off
-in Settings → Launcher. It runs any of them, and shows or hides them on the home carousel.
+A CardputerZero app for picking the **lock-screen wallpaper** and, with a launcher that supports it, the
+**start-up logo**. Any PNG or JPG works: it's cropped and scaled to fit the screen for you.
 
 Built from [CardputerZero/Template](https://github.com/CardputerZero/Template) (`czdev new`, commit `477fa6d`):
-LVGL 9.5, C++17, CMake. The template's demo pages were replaced by one list screen.
+LVGL 9.5, C++17, CMake. Shares its trimmed app skeleton with
+[All Apps](https://github.com/wearewatchingyouclosely/allapps).
 
 ## Using it
+Put images in **`~/Wallpapers`** (the app creates it on first run, with four public-domain sample photos). Copy
+your own in over SSH (`scp *.jpg cardputer:Wallpapers/`) or from a USB stick.
+
 | Key | Does |
 |---|---|
-| F / X (or Fn+F / Fn+X) | move up / down (wraps) |
+| F / X | move up / down (wraps) |
 | Z / C | page up / down |
-| Enter | run the selected app; you come back to the list when it exits |
-| Space | show/hide the selected app on the home carousel |
-| hold ESC | quit (in a launched app: closes it *and* All Apps, back to home) |
+| Enter | use the selected image as the lock-screen wallpaper (**Stock** = the original one) |
+| L | use the selected image as the start-up logo (**Stock** = M5Stack's logo) |
+| P or Space | full-screen preview, the way the lock screen shows it |
+| hold ESC | quit; the launcher restarts once if you changed something |
 
-- Labels say where an app comes from: **built-in** (ships with the device: M5Stack's apps like Camera or Music,
-  and the launcher's own pages like Calculator or Snake), **store app** (you installed it), **always on**
-  (Settings, Store, CLI). **hidden** (orange) = switched off in Settings → Launcher.
-- The launcher's own pages (Calculator, Snake, Python, …) can be shown/hidden here but only opened from home;
-  **terminal** apps also only run from home (the launcher gives them a terminal page).
-- **Store apps can be run but not hidden**: the stock launcher always shows apps installed from the Store and
-  ignores their switch. A change to let them be hidden has been proposed in
-  [CardputerZero/launcher#289](https://github.com/CardputerZero/launcher/pull/289) (a 👍 there helps); once a launcher release includes it, an All Apps
-  update will let you hide them too. The launcher's exact rule is mirrored in `launcher_can_switch()`.
-- **Show/hide applies when you quit.** All Apps writes the change at once, and on quit it restarts the launcher so
-  it reloads the file. You land on the home screen.
+- **Random** (top row): a different image from `~/Wallpapers` every time the screen locks.
+- Badges show what's in use: **lock** (yellow) and **logo** (blue).
+- New or changed images are prepared (fitted to 320×150) when the app opens; big photos take a moment each.
+  Files it can't read are listed in the footer and skipped.
+
+## What your launcher supports
+The app checks the installed launcher and only offers what it can do:
+
+| Launcher | Lock-screen wallpaper | Random | Start-up logo |
+|---|---|---|---|
+| applaunch **0.6.111 and older** | no: your choice is saved and used once the launcher is updated | no | no |
+| newer official launchers (the setting landed in [`3126011`](https://github.com/CardputerZero/launcher/commit/3126011)) | yes (applied when the launcher restarts) | no | no |
+| launcher with the local *user images* patch | yes (re-read at every lock) | yes | yes |
 
 ## How it works
-- **Catalog** (`src/model/app_catalog.*`, no LVGL): reads `/usr/share/APPLaunch/applications/*.desktop` the way
-  the launcher does, plus the launcher's switchable built-ins, and the on/off switches from
-  `~/.config/cardputerzero/config.json`. A `.desktop` app's switch key is
-  `app_desktop_<file name, non-alphanumerics → _>_<FNV-1a hash of the file name, 8 hex>`
-  (same as the launcher's `desktop_app_loader.cpp`); built-ins use `app_Python`, `app_Math`, etc. Missing key = shown.
-- **Writing a switch** (`set_app_enabled`): shown = key removed, hidden = `0`. Every other entry is preserved
-  (ordered JSON round-trip), the file is replaced atomically, and the first change keeps
-  `config.json.allapps-backup`.
-- **Why the restart:** the launcher loads that file once and keeps it in memory, rewriting the whole file from
-  memory whenever it saves. While All Apps runs, the launcher is blocked waiting for it, so our write is safe. On
-  quit, `systemctl --user --no-block restart APPLaunch.service` makes it reload. SIGTERM (the launcher's hold-ESC
-  watchdog) also goes through that quit path.
-- **Running an app** (`src/platform/app_runner.*`): like the launcher's `ExecBlocking`: LVGL timers off,
-  `fork` + `/bin/sh -c <Exec>`, wait, then drop any keys queued meanwhile, redraw, and reload the list. The child
-  stays in our process group so the launcher's hold-ESC kill reaches it too.
-- **Icons**: from `/usr/share/APPLaunch/share/images`, scaled to 22 px. Images over 256 px get a lettered
-  placeholder (one Store app ships a 1254×1254 icon, about 6 MB decoded).
+- **Setting**: the launcher reads `~/.config/APPLaunch/config.json`:
+  `{"lockscreen_wallpaper": "<file or folder>", "launcher_logo": "<file>"}`. A missing key means the stock image.
+  The app writes only those two keys, keeps every other entry and its order, replaces the file atomically, and
+  refuses to touch a file that isn't a JSON object.
+- **Images** (`src/model/wallpaper.*`, no LVGL): decoded with [stb_image](https://github.com/nothings/stb) (PNG,
+  JPG, BMP, TGA; up to 36 MP), centre-cropped to the screen's shape and area-averaged down (bilinear up), saved as
+  PNG because that's what the launcher decodes. Fitted copies live in `~/.local/share/czwall/`:
+  `lock/` (one per picture, the folder Random points at), `wallpaper.png` (the single choice) and `logo.png`
+  (320×170).
+- **Launcher detection**: looks for the setting names inside the launcher binary
+  (`/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch`), so it follows launcher updates without a version table.
+- **Restart on quit**: like All Apps, `systemctl --user --no-block restart APPLaunch.service`, so the launcher
+  picks up the new images. SIGTERM (the launcher's hold-ESC watchdog) goes through the same path.
 
 ## Build
 Needs CMake ≥ 3.31, Ninja, the template's apt packages (`build-essential libpng-dev libjpeg-dev libfmt-dev
-libsdl2-dev libfreetype-dev zlib1g-dev`) and `crossbuild-essential-arm64`. On Ubuntu 24.04 `pipx install cmake ninja`
-gives a new enough CMake.
+libsdl2-dev libfreetype-dev zlib1g-dev`) and `crossbuild-essential-arm64`.
 ```bash
 cmake --preset linux-x86-64 && cmake --build --preset linux-x86-64-rel
-./build/linux-x86-64/Release/allapps_tests                     # unit tests (fixture = a real device's files)
-ALLAPPS_APPLAUNCH_ROOT=$PWD/tests/fixture/APPLaunch ALLAPPS_CONFIG_JSON=/tmp/cfg.json \
-  ./build/linux-x86-64/Release/allapps                         # simulator (copy tests/fixture/config.json to /tmp/cfg.json first)
-cmake --workflow --preset cp0-cross-package                    # → dist/allapps_<ver>_rev1_arm64.deb
-scp dist/allapps_*_arm64.deb cardputer: && ssh -t cardputer 'sudo dpkg -i ~/allapps_*_arm64.deb'
+./build/linux-x86-64/Release/czwall_tests                       # unit tests (temp folder, generated images)
+CZWALL_HOME=/tmp/czhome CZWALL_SAMPLES=$PWD/assets/samples \
+  ./build/linux-x86-64/Release/czwall                           # simulator
+cmake --workflow --preset cp0-cross-package                     # → dist/czwall_<ver>_rev1_arm64.deb
 ```
-The icon is drawn by `tools/make_icon.py`.
+Simulator extras: `CZWALL_LAUNCHER_BIN=<file>` (a file containing `lockscreen_wallpaper` / `launcher_logo` fakes
+a launcher), `CZWALL_APPLAUNCH_ROOT=<dir>` (where `share/images/lockscreen.png` is), and
+`CZWALL_SIM_SCRIPT="x x enter shot p shot esc"` (replays keys; `shot` saves a screenshot to
+`~/Pictures/Screenshots`).
 
-## Gotchas met
-- The template's key layer only mapped ESC, Left/Right, Z/C and 4–8: Up/Down/Enter/Space/F/X were added in
-  `linux_input.cpp`, plus `drain_key_input()` for after a child app.
-- Long footer hints wrap and cover the list: the footer is fixed at one line of Montserrat 10.
-- The device LVGL config had no image cache, so icons were re-decoded on every redraw: added a 2 MB cache in
-  `lv_conf_cm0.h`.
-- 0.3.0 offered to hide Store apps (2048): the key was written, the launcher ignored it. Store-installed
-  `.desktop` apps are always-on in `desktop_app_loader.cpp`; 0.3.1 copies that rule.
-- `systemctl --user restart` run from inside the APPLaunch unit exits 143: systemd stops it along with the unit.
-  That's the restart working, not failing.
-- Fonts are LVGL's built-in Montserrat, so app names in CJK characters would show as boxes.
-
-## Licence
-MIT (template © M5Stack). Bundles [nlohmann/json](https://github.com/nlohmann/json) 3.11.3 (MIT) in `third_party/`.
+## Credits
+Sample photos are public domain; sources in [assets/samples/CREDITS.txt](assets/samples/CREDITS.txt).
+stb by Sean Barrett (public domain / MIT), nlohmann/json (MIT).

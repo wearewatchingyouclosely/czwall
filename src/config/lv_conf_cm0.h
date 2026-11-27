@@ -110,7 +110,7 @@
  *====================*/
 
 #define LV_USE_LIBPNG                      1
-/* All Apps: cache decoded icons (~30 x 100x100 ARGB) instead of re-decoding PNGs on every redraw */
+/* Cache decoded previews (320x150 ARGB is ~190 KB, so ~10 of them) instead of re-decoding PNGs on every redraw */
 #define LV_CACHE_DEF_SIZE                  (2U * 1024U * 1024U)
 #define LV_IMAGE_HEADER_CACHE_DEF_CNT      64
 #define LV_USE_LODEPNG                     0
