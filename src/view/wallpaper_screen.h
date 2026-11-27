@@ -82,7 +82,10 @@ private:
     lv_obj_t* preview_box_ = nullptr;
     lv_obj_t* preview_img_ = nullptr;
     lv_obj_t* preview_text_ = nullptr;
-    lv_obj_t* status_ = nullptr;
+    lv_obj_t* lock_value_ = nullptr;   // "Lock: <name>" (name cut with "...")
+    lv_obj_t* logo_title_ = nullptr;
+    lv_obj_t* logo_value_ = nullptr;
+    lv_obj_t* launcher_note_ = nullptr;
     lv_obj_t* footer_ = nullptr;
     lv_obj_t* fullscreen_ = nullptr;
     std::string preview_src_;  // kept alive: lv_image keeps a pointer to the path string

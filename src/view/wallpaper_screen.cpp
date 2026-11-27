@@ -117,11 +117,25 @@ void WallpaperScreen::build() {
     lv_obj_center(preview_text_);
 
     // What's set now, and what the launcher can do.
-    status_ = label(screen_, "", &lv_font_montserrat_10, kTextGrey);
-    lv_label_set_recolor(status_, true);
-    lv_obj_set_width(status_, kPreviewW + 2);
-    lv_label_set_long_mode(status_, LV_LABEL_LONG_WRAP);
-    lv_obj_set_pos(status_, kPreviewX - 1, kTopBar + kPreviewH + 7);
+    // One line each; values are plain labels cut with "..." (file names can be very long). No recolor here:
+    // LVGL's dot truncation and recolor tags don't mix well.
+    const int32_t sx = kPreviewX - 1, sy = kTopBar + kPreviewH + 6;
+    auto value_label = [&](int32_t y) {
+        auto* v = label(screen_, "", &lv_font_montserrat_10, kTextGrey);
+        lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+        lv_obj_set_size(v, kPreviewW + 2 - 32, 13);
+        lv_obj_set_pos(v, sx + 32, y);
+        return v;
+    };
+    lv_obj_set_pos(label(screen_, "Lock:", &lv_font_montserrat_10, kTitleYellow), sx, sy);
+    lock_value_ = value_label(sy);
+    logo_title_ = label(screen_, "Logo:", &lv_font_montserrat_10, kLogoCyan);
+    lv_obj_set_pos(logo_title_, sx, sy + 13);
+    logo_value_ = value_label(sy + 13);
+    launcher_note_ = label(screen_, "Your launcher can't show wallpapers yet.", &lv_font_montserrat_10, kOrange);
+    lv_label_set_long_mode(launcher_note_, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(launcher_note_, kPreviewW + 2, 13);
+    lv_obj_set_pos(launcher_note_, sx, sy + 13);
 
     footer_ = label(screen_, "", &lv_font_montserrat_10, kTextGrey);
     lv_label_set_recolor(footer_, true);
@@ -279,14 +293,16 @@ void WallpaperScreen::refresh_status() {
         case Kind::Single: lock = current_.lock_source.empty() ? "custom" : stem(current_.lock_source); break;
         case Kind::Other: lock = "set by hand"; break;
     }
-    std::string text = "#cdaa00 Lock:# " + lock;
-    if (support_.folder_and_logo)
-        text += "\n#39c5e6 Logo:# " + (current_.custom_logo ? (current_.logo_source.empty() ? std::string("custom")
-                                                                                         : stem(current_.logo_source))
-                                                         : std::string("stock"));
-    if (!support_.wallpaper)
-        text += "\n#f6a131 Your launcher can't show wallpapers yet.#";
-    lv_label_set_text(status_, text.c_str());
+    lv_label_set_text(lock_value_, lock.c_str());
+    const std::string logo = current_.custom_logo
+                                 ? (current_.logo_source.empty() ? std::string("custom") : stem(current_.logo_source))
+                                 : std::string("stock");
+    lv_label_set_text(logo_value_, logo.c_str());
+    // Logo line only when the launcher can use one; the warning takes its place when it can't show wallpapers.
+    auto show = [](lv_obj_t* o, bool on) { on ? lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); };
+    show(logo_title_, support_.folder_and_logo);
+    show(logo_value_, support_.folder_and_logo);
+    show(launcher_note_, !support_.wallpaper);
 }
 
 void WallpaperScreen::select(int index) {
@@ -443,6 +459,7 @@ void WallpaperScreen::choose_logo() {
 }
 
 void WallpaperScreen::show_hint() {
+    lv_label_set_recolor(footer_, true);
     if (support_.folder_and_logo)
         lv_label_set_text(footer_, "#31ce31 Enter# lock  #31ce31 L# logo  #31ce31 P# preview  #31ce31 F/X# move  "
                                    "#31ce31 hold ESC# quit");
@@ -452,6 +469,7 @@ void WallpaperScreen::show_hint() {
 }
 
 void WallpaperScreen::show_message(const std::string& text, uint32_t color) {
+    lv_label_set_recolor(footer_, false);  // plain text (may hold long file names) + "..." cut: no recolor
     lv_label_set_text(footer_, text.c_str());
     lv_obj_set_style_text_color(footer_, lv_color_hex(color), 0);
 }
