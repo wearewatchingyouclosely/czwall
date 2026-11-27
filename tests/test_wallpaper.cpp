@@ -69,6 +69,8 @@ int main() {
     setenv("CZWALL_HOME", dir.c_str(), 1);
     setenv("CZWALL_SAMPLES", (dir / "samples").c_str(), 1);
     setenv("CZWALL_LAUNCHER_BIN", (dir / "launcher").c_str(), 1);
+    setenv("CZWALL_SYSTEM_DIR", (dir / "var/czwall").c_str(), 1);
+    setenv("CZWALL_APPLAUNCH_ROOT", (dir / "applaunch").c_str(), 1);
     const Paths paths = default_paths();
     CHECK_EQ(paths.pictures, dir / "Wallpapers");
     CHECK_EQ(paths.config_json, dir / ".config/APPLaunch/config.json");
@@ -184,78 +186,122 @@ int main() {
         CHECK(fs::exists(paths.lock_dir() / "b-sample.png.png"));
     }
 
-    // ---- settings -----------------------------------------------------------------------------------------
+    // ---- install hook -------------------------------------------------------------------------------------
+    // What the package's postinst leaves behind: stock images moved aside, symlinks into the system folder.
+    const fs::path imgs = dir / "applaunch/share/images";
     {
-        // No file yet: everything stock, and writing creates the file.
+        CHECK(!images_hooked(paths));
+        std::string e2;
+        CHECK(!choose_stock(paths, &e2));
+        CHECK(e2.find("reinstall") != std::string::npos);
+        fs::create_directories(imgs);
+        fs::create_directories(paths.system_dir);
+        CHECK(save_png(imgs / "lockscreen.png.czwall-stock", make_split(320, 150), &err));
+        CHECK(save_png(imgs / "logo_lcd.png.czwall-stock", make_split(320, 170), &err));
+        fs::copy_file(imgs / "lockscreen.png.czwall-stock", paths.lock_target());
+        fs::copy_file(imgs / "logo_lcd.png.czwall-stock", paths.logo_target());
+        fs::create_symlink(paths.lock_target(), imgs / "lockscreen.png");
+        CHECK(!images_hooked(paths));  // logo link still missing
+        fs::create_symlink(paths.logo_target(), imgs / "logo_lcd.png");
+        CHECK(images_hooked(paths));
+        CHECK_EQ(paths.stock_lock(), imgs / "lockscreen.png.czwall-stock");
+    }
+
+    // ---- choices ------------------------------------------------------------------------------------------
+    {
         CHECK(read_current(paths).lock == Current::Kind::Stock);
         CHECK(!read_current(paths).custom_logo);
-
         const auto pics = list_pictures(paths);
+        Image img;
+
+        // Single: fitted image lands where the launcher's lockscreen.png points.
         CHECK(choose_single(paths, pics[0], &err));
-        // Written in the launcher-openable form, which still names the same file natively.
-        const std::string written = read_setting(paths.config_json, kWallpaperKey);
-        CHECK_EQ(written, launcher_path(paths.wallpaper()));
-        CHECK_EQ(written.rfind("/../../../../../../", 0), size_t(0));
-        CHECK(fs::exists(written));
-        CHECK(fs::equivalent(written, paths.wallpaper()));
-        // What the launcher's LVGL does: glue its root in front. Must land on the same file
-        // (here with the test folder standing in for /usr/share/APPLaunch/).
-        CHECK(fs::exists(fs::path((dir / "a/b/c").string() + "/" + written)) || !fs::exists(dir / "a/b/c"));
-        fs::create_directories(dir / "a/b/c");
-        CHECK(fs::equivalent(fs::path((dir / "a/b/c").string() + "/" + written), paths.wallpaper()));
         auto cur = read_current(paths);
         CHECK(cur.lock == Current::Kind::Single);
         CHECK_EQ(cur.lock_source, std::string("b-sample.png"));
-        Image img;
-        CHECK(load_image(paths.wallpaper(), img, &err) && img.width == 320 && img.height == 150);
+        CHECK(load_image(imgs / "lockscreen.png", img, &err) && img.width == 320 && img.height == 150);
+        CHECK(slurp(paths.lock_target()) == slurp(imgs / "lockscreen.png"));
+        CHECK(slurp(paths.lock_target()) != slurp(paths.stock_lock()));
+        CHECK(read_setting(paths.config_json, kWallpaperKey).empty());  // stock launcher needs no setting
 
-        CHECK(choose_random(paths, &err));
-        CHECK(read_current(paths).lock == Current::Kind::Random);
-
+        // Logo.
         CHECK(choose_logo(paths, pics[0], &err));
         cur = read_current(paths);
-        CHECK(cur.custom_logo);
-        CHECK_EQ(cur.logo_source, std::string("b-sample.png"));
-        CHECK(load_image(paths.logo(), img, &err) && img.width == 320 && img.height == 170);
+        CHECK(cur.custom_logo && cur.logo_source == "b-sample.png");
+        CHECK(load_image(imgs / "logo_lcd.png", img, &err) && img.width == 320 && img.height == 170);
 
+        // Random, stock launcher: a prepared picture is copied in now and at every launcher start.
+        CHECK(choose_random(paths, false, &err));
+        CHECK(read_current(paths).lock == Current::Kind::Random);
+        CHECK(slurp(paths.lock_target()) == slurp(pics[0].fitted));  // only one prepared picture
+        CHECK(read_setting(paths.config_json, kWallpaperKey).empty());
+        // A second picture: the start hook never repeats the previous pick.
+        CHECK(save_png(paths.pictures / "c-second.png", make_split(500, 200), &err));
+        auto pics2 = list_pictures(paths);
+        sync_lock_dir(paths, pics2);
+        for (int i = 0; i < 6; ++i) {
+            const std::string before = slurp(paths.lock_target());
+            CHECK(at_launcher_start(paths, &err));
+            CHECK(slurp(paths.lock_target()) != before);
+        }
+        // Random, patched launcher: also points the per-lock folder setting at the prepared pictures.
+        CHECK(choose_random(paths, true, &err));
+        const std::string written = read_setting(paths.config_json, kWallpaperKey);
+        CHECK_EQ(written, launcher_path(paths.lock_dir()));
+        CHECK(fs::equivalent(written, paths.lock_dir()));
+        fs::create_directories(dir / "a/b/c");  // the launcher glues its root in front; must still land here
+        CHECK(fs::equivalent(fs::path((dir / "a/b/c").string() + "/" + written), paths.lock_dir()));
+
+        // Back to stock: stock bytes restored, our setting removed, the hook does nothing.
         CHECK(choose_stock(paths, &err));
         CHECK(choose_stock_logo(paths, &err));
         cur = read_current(paths);
         CHECK(cur.lock == Current::Kind::Stock && !cur.custom_logo);
+        CHECK(slurp(paths.lock_target()) == slurp(paths.stock_lock()));
+        CHECK(slurp(paths.logo_target()) == slurp(paths.stock_logo()));
+        CHECK(read_setting(paths.config_json, kWallpaperKey).empty());
+        const std::string stock_bytes = slurp(paths.lock_target());
+        CHECK(at_launcher_start(paths, &err));
+        CHECK(slurp(paths.lock_target()) == stock_bytes);
+    }
 
-        // Settings written by 0.1.2 and earlier (plain paths) are upgraded; hand-set ones are left alone.
-        CHECK(write_setting(paths.config_json, kWallpaperKey, paths.lock_dir().string(), &err));
+    // ---- migration from 0.1.x (config-file paths) ---------------------------------------------------------
+    {
+        fs::remove(paths.data / "mode.txt");
+        CHECK(save_png(paths.wallpaper(), make_split(320, 150), &err));
+        CHECK(save_png(paths.logo(), make_split(320, 170), &err));
+        CHECK(write_setting(paths.config_json, kWallpaperKey, launcher_path(paths.lock_dir()), &err));
         CHECK(write_setting(paths.config_json, kLogoKey, paths.logo().string(), &err));
-        CHECK(read_current(paths).lock == Current::Kind::Random);  // old form still recognised
-        CHECK(upgrade_settings(paths, &err));
-        CHECK_EQ(read_setting(paths.config_json, kWallpaperKey), launcher_path(paths.lock_dir()));
-        CHECK_EQ(read_setting(paths.config_json, kLogoKey), launcher_path(paths.logo()));
-        CHECK(!upgrade_settings(paths, &err));  // already upgraded: no change
+        CHECK(write_setting(paths.config_json, "zeta", "keep me", &err));
+        CHECK(migrate_from_config(paths, false, &err));
         CHECK(read_current(paths).lock == Current::Kind::Random);
-        CHECK(read_current(paths).custom_logo);
-        CHECK(choose_stock(paths, &err));
-        CHECK(choose_stock_logo(paths, &err));
+        CHECK(read_setting(paths.config_json, kWallpaperKey).empty());
+        CHECK(read_setting(paths.config_json, kLogoKey).empty());
+        CHECK_EQ(read_setting(paths.config_json, "zeta"), std::string("keep me"));
+        CHECK(slurp(paths.logo_target()) == slurp(paths.logo()));
+        CHECK(!migrate_from_config(paths, false, &err));  // once only
 
-        // Other keys and their order survive; a hand-set path is reported as Other.
+        // A hand-set value that isn't ours is never removed.
+        CHECK(write_setting(paths.config_json, kWallpaperKey, "/home/pi/mine.png", &err));
+        CHECK(choose_stock(paths, &err));
+        CHECK_EQ(read_setting(paths.config_json, kWallpaperKey), std::string("/home/pi/mine.png"));
+    }
+
+    // ---- config file handling -----------------------------------------------------------------------------
+    {
+        // Other keys and their order survive.
         spit(paths.config_json, "{\n  \"zeta\": 1,\n  \"lockscreen_wallpaper\": \"/home/pi/x.png\",\n  \"alpha\": [1, 2]\n}\n");
-        CHECK(read_current(paths).lock == Current::Kind::Other);
-        CHECK(!upgrade_settings(paths, &err));
-        CHECK(choose_logo(paths, pics[0], &err));
+        CHECK(write_setting(paths.config_json, kLogoKey, "/x", &err));
         const std::string text = slurp(paths.config_json);
         CHECK(text.find("zeta") < text.find("lockscreen_wallpaper"));
         CHECK(text.find("lockscreen_wallpaper") < text.find("alpha"));
-        CHECK(text.find("launcher_logo") != std::string::npos);
-        CHECK(text.find("/home/pi/x.png") != std::string::npos);
-
         // A file that isn't a JSON object is refused and left exactly as it was.
         spit(paths.config_json, "{not json");
-        CHECK(!choose_random(paths, &err));
+        CHECK(!write_setting(paths.config_json, kLogoKey, "/x", &err));
         CHECK_EQ(slurp(paths.config_json), std::string("{not json"));
-        CHECK(read_current(paths).lock == Current::Kind::Stock);
         spit(paths.config_json, "[1,2]");
-        CHECK(!choose_stock(paths, &err));
+        CHECK(!write_setting(paths.config_json, kLogoKey, "", &err));
         CHECK_EQ(slurp(paths.config_json), std::string("[1,2]"));
-        // No temp files left behind.
         for (const auto& e : fs::directory_iterator(paths.config_json.parent_path()))
             CHECK(e.path().filename().string().find("czwall-tmp") == std::string::npos);
     }

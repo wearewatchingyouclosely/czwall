@@ -6,13 +6,13 @@
 
 include(GNUInstallDirs)
 
-set(APP_DISPLAY_NAME "Wallpaper" CACHE STRING "Human-readable application name used by launchers and package filename")
+set(APP_DISPLAY_NAME "Wallpaper Picker" CACHE STRING "Human-readable application name used by launchers and package filename")
 set(APP_DEBIAN_REVISION "rev1" CACHE STRING "Debian package revision/vendor suffix")
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 # Deliberately a placeholder: the store rejects packages whose Maintainer is
 # still a template/M5Stack identity, so set your own name and email here.
 set(APP_MAINTAINER "WAWYC <236709630+wearewatchingyouclosely@users.noreply.github.com>" CACHE STRING "Debian package maintainer")
-set(APP_PACKAGE_DESCRIPTION "Pick lock-screen wallpapers and the start-up logo" CACHE STRING "Debian package summary")
+set(APP_PACKAGE_DESCRIPTION "Pick the lock-screen wallpaper and start-up logo from your own images" CACHE STRING "Debian package summary")
 set(APP_INSTALL_SYSTEMD_SERVICE OFF CACHE BOOL "Install a systemd service file for embedded deployments")
 
 set(APP_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/package")
@@ -35,6 +35,11 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/images/"
 # Public-domain sample photos (see CREDITS.txt), copied into ~/Wallpapers on first run.
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/samples/"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/APPLaunch/share/czwall/samples"
+)
+
+# Launcher-start hook for Random (a drop-in for the launcher's user service).
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/cmake/debian/czwall-launcher-start.conf"
+    DESTINATION "lib/systemd/user/APPLaunch.service.d"
 )
 
 install(FILES "${APP_GENERATED_DIR}/${PROJECT_NAME}.desktop"
@@ -79,5 +84,8 @@ endif()
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "${APP_DEBIAN_DEPENDS}")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS OFF)
 set(CPACK_DEBIAN_PACKAGE_CONTROL_STRICT_PERMISSION TRUE)
+# postinst/postrm hand the launcher's lock-screen image and logo to the user (dpkg-divert + symlinks) and back.
+set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/debian/postinst;${CMAKE_CURRENT_SOURCE_DIR}/cmake/debian/postrm")
 
 include(CPack)

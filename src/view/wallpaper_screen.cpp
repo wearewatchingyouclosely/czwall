@@ -74,15 +74,15 @@ WallpaperScreen::~WallpaperScreen() {
 void WallpaperScreen::build() {
     paths_ = model::default_paths();
     support_ = model::detect_launcher(paths_.launcher_binary);
-    LOG_INFO("launcher {}: wallpaper={} folder+logo={}", paths_.launcher_binary.string(), support_.wallpaper,
-             support_.folder_and_logo);
+    hooked_ = model::images_hooked(paths_);
+    LOG_INFO("images hooked={}, launcher per-lock folder support={}", hooked_, support_.folder_and_logo);
 
     screen_ = lv_obj_create(nullptr);
     lv_obj_remove_flag(screen_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(screen_, lv_color_hex(kBlack), 0);
     lv_obj_set_style_bg_opa(screen_, LV_OPA_COVER, 0);
 
-    auto* title = label(screen_, "Wallpaper", &lv_font_montserrat_16, kTitleYellow);
+    auto* title = label(screen_, "Wallpaper Picker", &lv_font_montserrat_16, kTitleYellow);
     lv_obj_set_pos(title, 6, 1);
     count_label_ = label(screen_, "", &lv_font_montserrat_12, kTextGrey);
     lv_obj_align(count_label_, LV_ALIGN_TOP_RIGHT, -6, 3);
@@ -132,10 +132,10 @@ void WallpaperScreen::build() {
     logo_title_ = label(screen_, "Logo:", &lv_font_montserrat_10, kLogoCyan);
     lv_obj_set_pos(logo_title_, sx, sy + 13);
     logo_value_ = value_label(sy + 13);
-    launcher_note_ = label(screen_, "Your launcher can't show wallpapers yet.", &lv_font_montserrat_10, kOrange);
+    launcher_note_ = label(screen_, "Setup incomplete: reinstall the app.", &lv_font_montserrat_10, kOrange);
     lv_label_set_long_mode(launcher_note_, LV_LABEL_LONG_DOT);
     lv_obj_set_size(launcher_note_, kPreviewW + 2, 13);
-    lv_obj_set_pos(launcher_note_, sx, sy + 13);
+    lv_obj_set_pos(launcher_note_, sx, sy + 26);
 
     footer_ = label(screen_, "", &lv_font_montserrat_10, kTextGrey);
     lv_label_set_recolor(footer_, true);
@@ -156,11 +156,11 @@ void WallpaperScreen::build() {
 
 void WallpaperScreen::start_sync() {
     std::string upgrade_error;
-    if (model::upgrade_settings(paths_, &upgrade_error)) {
-        LOG_INFO("rewrote settings from an older version so the launcher can open them");
+    if (model::migrate_from_config(paths_, support_.folder_and_logo, &upgrade_error)) {
+        LOG_INFO("moved settings from an older version to the launcher's image files");
         changed_ = true;  // restart on quit so the launcher picks them up
     } else if (!upgrade_error.empty()) {
-        LOG_WARN("settings upgrade: {}", upgrade_error);
+        LOG_WARN("settings migration: {}", upgrade_error);
     }
     pictures_ = model::list_pictures(paths_);
     current_ = model::read_current(paths_);
@@ -254,7 +254,7 @@ void WallpaperScreen::rebuild_rows() {
         lv_obj_align(row.badge, LV_ALIGN_RIGHT_MID, -5, 0);
         rows_.push_back(row);
     };
-    if (support_.folder_and_logo) add(RowKind::Random, -1, "Random");
+    add(RowKind::Random, -1, "Random");
     add(RowKind::Stock, -1, "Stock");
     for (size_t i = 0; i < pictures_.size(); ++i) add(RowKind::Picture, static_cast<int>(i), stem(pictures_[i].name));
     refresh_badges();
@@ -278,8 +278,6 @@ void WallpaperScreen::refresh_badges() {
                 break;
             }
         }
-        // Without logo support the stock logo is the only one, so don't badge it.
-        if (!support_.folder_and_logo) logo = false;
         std::string text;
         if (lock) text += "#cdaa00 lock#";
         if (logo) text += std::string(text.empty() ? "" : " ") + "#39c5e6 logo#";
@@ -298,7 +296,6 @@ void WallpaperScreen::refresh_status() {
         case Kind::Stock: lock = "stock"; break;
         case Kind::Random: lock = "random"; break;
         case Kind::Single: lock = current_.lock_source.empty() ? "custom" : stem(current_.lock_source); break;
-        case Kind::Other: lock = "set by hand"; break;
     }
     lv_label_set_text(lock_value_, lock.c_str());
     const std::string logo = current_.custom_logo
@@ -307,9 +304,7 @@ void WallpaperScreen::refresh_status() {
     lv_label_set_text(logo_value_, logo.c_str());
     // Logo line only when the launcher can use one; the warning takes its place when it can't show wallpapers.
     auto show = [](lv_obj_t* o, bool on) { on ? lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN) : lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); };
-    show(logo_title_, support_.folder_and_logo);
-    show(logo_value_, support_.folder_and_logo);
-    show(launcher_note_, !support_.wallpaper);
+    show(launcher_note_, !hooked_);
 }
 
 void WallpaperScreen::select(int index) {
@@ -341,7 +336,9 @@ void WallpaperScreen::show_preview() {
     switch (row.kind) {
         case RowKind::Random:
             text = pictures_.empty() ? "Add images to\n~/Wallpapers first"
-                                     : "A different image from\n~/Wallpapers on every lock";
+                                     : support_.folder_and_logo
+                                           ? "A different image from\n~/Wallpapers on every lock"
+                                           : "A different image from\n~/Wallpapers each time\nthe launcher starts";
             break;
         case RowKind::Stock: path = stock_lockscreen(); break;
         case RowKind::Picture: {
@@ -401,7 +398,7 @@ void WallpaperScreen::choose_lock() {
                 show_message("Add images to ~/Wallpapers first", kOrange);
                 return;
             }
-            ok = model::choose_random(paths_, &error);
+            ok = model::choose_random(paths_, support_.folder_and_logo, &error);
             done = "Lock screen: a random image each time";
             break;
         case RowKind::Stock:
@@ -425,15 +422,10 @@ void WallpaperScreen::choose_lock() {
     current_ = model::read_current(paths_);
     refresh_badges();
     refresh_status();
-    show_message(done + (support_.wallpaper ? ": applies when you quit" : " (saved for a launcher update)"),
-                 kTitleYellow);
+    show_message(done + ": applies when you quit", kTitleYellow);
 }
 
 void WallpaperScreen::choose_logo() {
-    if (!support_.folder_and_logo) {
-        show_message("This launcher can't change its start-up logo", kOrange);
-        return;
-    }
     const Row& row = rows_[selected_];
     std::string error, done;
     bool ok = false;
@@ -467,11 +459,8 @@ void WallpaperScreen::choose_logo() {
 
 void WallpaperScreen::show_hint() {
     lv_label_set_recolor(footer_, true);
-    if (support_.folder_and_logo)
-        lv_label_set_text(footer_, "#31ce31 Enter# lock  #31ce31 L# logo  #31ce31 P# preview  #31ce31 F/X# move  "
-                                   "#31ce31 hold ESC# quit");
-    else
-        lv_label_set_text(footer_, "#31ce31 Enter# set  #31ce31 P# preview  #31ce31 F/X# move  #31ce31 hold ESC# quit");
+    lv_label_set_text(footer_, "#31ce31 Enter# lock  #31ce31 L# logo  #31ce31 P# preview  #31ce31 F/X# move  "
+                               "#31ce31 hold ESC# quit");
     lv_obj_set_style_text_color(footer_, lv_color_hex(kTextGrey), 0);
 }
 

@@ -61,7 +61,8 @@ void restart_launcher() {
 #else
     LOG_INFO("restarting the launcher to apply the new images");
     const auto r = platform::run_blocking(
-        "XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user --no-block restart APPLaunch.service");
+        "export XDG_RUNTIME_DIR=/run/user/$(id -u); systemctl --user daemon-reload; "
+        "systemctl --user --no-block restart APPLaunch.service");
     // 143 = systemctl got SIGTERM as systemd stopped the unit it lives in: the restart is under way.
     if (!r.started || (r.exit_code != 0 && r.exit_code != 143))
         LOG_WARN("launcher restart failed (code {}) {}", r.exit_code, r.error);
@@ -137,7 +138,7 @@ int Application::run() {
     view::WallpaperScreen screen;
     screen.build();
 
-    LOG_INFO("Wallpaper started at {}x{}", lv_display_get_horizontal_resolution(display),
+    LOG_INFO("Wallpaper Picker started at {}x{}", lv_display_get_horizontal_resolution(display),
              lv_display_get_vertical_resolution(display));
 #if USE_DESKTOP
     SimScript script;

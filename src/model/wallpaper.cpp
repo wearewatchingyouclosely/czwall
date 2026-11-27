@@ -24,6 +24,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <random>
 #include <unistd.h>
 
 namespace model {
@@ -108,6 +109,8 @@ Paths default_paths() {
     p.config_json = fs::path(home) / ".config/APPLaunch/config.json";
     p.launcher_binary = env_or("CZWALL_LAUNCHER_BIN", "/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch");
     p.samples = env_or("CZWALL_SAMPLES", "/usr/share/APPLaunch/share/czwall/samples");
+    p.system_dir = env_or("CZWALL_SYSTEM_DIR", "/var/lib/czwall");
+    p.launcher_images = fs::path(env_or("CZWALL_APPLAUNCH_ROOT", "/usr/share/APPLaunch")) / "share/images";
     return p;
 }
 
@@ -344,62 +347,162 @@ std::string launcher_path(const fs::path& native) {
     return p.empty() || p.front() != '/' ? p : "/../../../../../.." + p;
 }
 
-bool upgrade_settings(const Paths& paths, std::string* error) {
-    bool changed = false;
-    const std::pair<const char*, std::vector<fs::path>> ours[] = {
-        {kWallpaperKey, {paths.wallpaper(), paths.lock_dir()}},
-        {kLogoKey, {paths.logo()}},
-    };
-    for (const auto& [key, targets] : ours) {
-        const std::string value = read_setting(paths.config_json, key);
-        for (const auto& t : targets) {
-            if (value.empty() || value == launcher_path(t) || !same_path(value, t)) continue;
-            if (!write_setting(paths.config_json, key, launcher_path(t), error)) return false;
-            changed = true;
-        }
+namespace {
+
+bool copy_atomic(const fs::path& from, const fs::path& to, std::string* error) {
+    std::string bytes;
+    if (!read_text(from, bytes, 64u * 1024 * 1024)) {
+        if (error) *error = "can't read " + from.string();
+        return false;
     }
-    return changed;
+    return write_atomic(to, bytes, error);
 }
 
-// ---- high-level actions --------------------------------------------------------------------------------
+bool set_name(const fs::path& file, const std::string& value, std::string* error) {
+    std::error_code ec;
+    if (value.empty()) {
+        fs::remove(file, ec);
+        return true;
+    }
+    return write_atomic(file, value + "\n", error);
+}
+
+// Removes `key` from config.json only if it points at something of ours (a hand-set value is left alone).
+bool drop_our_setting(const Paths& paths, const char* key, std::string* error) {
+    const std::string v = read_setting(paths.config_json, key);
+    if (v.empty()) return true;
+    if (!same_path(v, paths.lock_dir()) && !same_path(v, paths.wallpaper()) && !same_path(v, paths.logo()))
+        return true;
+    return write_setting(paths.config_json, key, "", error);
+}
+
+bool need_hook(const Paths& paths, std::string* error) {
+    if (images_hooked(paths)) return true;
+    if (error) *error = "Setup incomplete: reinstall the app";
+    return false;
+}
+
+} // namespace
+
+fs::path Paths::stock_lock() const {
+    std::error_code ec;
+    const fs::path diverted = launcher_images / "lockscreen.png.czwall-stock";
+    return fs::exists(diverted, ec) ? diverted : launcher_images / "lockscreen.png";
+}
+
+fs::path Paths::stock_logo() const {
+    std::error_code ec;
+    const fs::path diverted = launcher_images / "logo_lcd.png.czwall-stock";
+    return fs::exists(diverted, ec) ? diverted : launcher_images / "logo_lcd.png";
+}
+
+bool images_hooked(const Paths& paths) {
+    std::error_code ec;
+    auto points_at = [&](const fs::path& link, const fs::path& target) {
+        return fs::is_symlink(link, ec) && fs::equivalent(link, target, ec);
+    };
+    return points_at(paths.launcher_images / "lockscreen.png", paths.lock_target()) &&
+           points_at(paths.launcher_images / "logo_lcd.png", paths.logo_target()) &&
+           ::access(paths.system_dir.c_str(), W_OK) == 0;
+}
 
 Current read_current(const Paths& paths) {
     Current c;
-    const std::string lock = read_setting(paths.config_json, kWallpaperKey);
-    if (lock.empty()) c.lock = Current::Kind::Stock;
-    else if (same_path(lock, paths.lock_dir())) c.lock = Current::Kind::Random;
-    else if (same_path(lock, paths.wallpaper())) c.lock = Current::Kind::Single;
-    else c.lock = Current::Kind::Other;
+    const std::string mode = read_name_file(paths.data / "mode.txt");
+    if (mode == "single") c.lock = Current::Kind::Single;
+    else if (mode == "random") c.lock = Current::Kind::Random;
     if (c.lock == Current::Kind::Single) c.lock_source = read_name_file(paths.data / "wallpaper.txt");
-
-    const std::string logo = read_setting(paths.config_json, kLogoKey);
-    c.custom_logo = !logo.empty();
-    if (same_path(logo, paths.logo())) c.logo_source = read_name_file(paths.data / "logo.txt");
+    c.logo_source = read_name_file(paths.data / "logo.txt");
+    c.custom_logo = !c.logo_source.empty();
     return c;
 }
 
 bool choose_single(const Paths& paths, const Picture& pic, std::string* error) {
-    if (!fit_file(pic.source, paths.wallpaper(), kLockWidth, kLockHeight, error)) return false;
-    if (!write_atomic(paths.data / "wallpaper.txt", pic.name + "\n", error)) return false;
-    return write_setting(paths.config_json, kWallpaperKey, launcher_path(paths.wallpaper()), error);
+    if (!need_hook(paths, error)) return false;
+    if (!fit_file(pic.source, paths.lock_target(), kLockWidth, kLockHeight, error)) return false;
+    return set_name(paths.data / "wallpaper.txt", pic.name, error) &&
+           set_name(paths.data / "mode.txt", "single", error) &&
+           drop_our_setting(paths, kWallpaperKey, error);
 }
 
-bool choose_random(const Paths& paths, std::string* error) {
-    return write_setting(paths.config_json, kWallpaperKey, launcher_path(paths.lock_dir()), error);
+bool pick_random_now(const Paths& paths, std::string* error) {
+    std::vector<fs::path> pngs;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(paths.lock_dir(), ec))
+        if (lower(e.path().extension().string()) == ".png") pngs.push_back(e.path());
+    if (pngs.empty()) {
+        if (error) *error = "no prepared pictures";
+        return false;
+    }
+    std::sort(pngs.begin(), pngs.end());
+    const std::string last = read_name_file(paths.data / "last.txt");
+    static std::mt19937 rng{std::random_device{}()};
+    fs::path choice = pngs[rng() % pngs.size()];
+    while (pngs.size() > 1 && choice.filename().string() == last) choice = pngs[rng() % pngs.size()];
+    if (!copy_atomic(choice, paths.lock_target(), error)) return false;
+    return set_name(paths.data / "last.txt", choice.filename().string(), error);
+}
+
+bool choose_random(const Paths& paths, bool per_lock, std::string* error) {
+    if (!need_hook(paths, error)) return false;
+    if (!pick_random_now(paths, error)) return false;
+    if (!set_name(paths.data / "wallpaper.txt", "", error) || !set_name(paths.data / "mode.txt", "random", error))
+        return false;
+    return per_lock ? write_setting(paths.config_json, kWallpaperKey, launcher_path(paths.lock_dir()), error)
+                    : drop_our_setting(paths, kWallpaperKey, error);
 }
 
 bool choose_stock(const Paths& paths, std::string* error) {
-    return write_setting(paths.config_json, kWallpaperKey, "", error);
+    if (!need_hook(paths, error)) return false;
+    if (!copy_atomic(paths.stock_lock(), paths.lock_target(), error)) return false;
+    return set_name(paths.data / "wallpaper.txt", "", error) && set_name(paths.data / "mode.txt", "stock", error) &&
+           drop_our_setting(paths, kWallpaperKey, error);
 }
 
 bool choose_logo(const Paths& paths, const Picture& pic, std::string* error) {
-    if (!fit_file(pic.source, paths.logo(), kLogoWidth, kLogoHeight, error)) return false;
-    if (!write_atomic(paths.data / "logo.txt", pic.name + "\n", error)) return false;
-    return write_setting(paths.config_json, kLogoKey, launcher_path(paths.logo()), error);
+    if (!need_hook(paths, error)) return false;
+    if (!fit_file(pic.source, paths.logo_target(), kLogoWidth, kLogoHeight, error)) return false;
+    return set_name(paths.data / "logo.txt", pic.name, error) && drop_our_setting(paths, kLogoKey, error);
 }
 
 bool choose_stock_logo(const Paths& paths, std::string* error) {
-    return write_setting(paths.config_json, kLogoKey, "", error);
+    if (!need_hook(paths, error)) return false;
+    if (!copy_atomic(paths.stock_logo(), paths.logo_target(), error)) return false;
+    return set_name(paths.data / "logo.txt", "", error) && drop_our_setting(paths, kLogoKey, error);
+}
+
+bool at_launcher_start(const Paths& paths, std::string* error) {
+    if (read_name_file(paths.data / "mode.txt") != "random") return true;
+    if (!images_hooked(paths)) {
+        if (error) *error = "images not hooked";
+        return false;
+    }
+    return pick_random_now(paths, error);
+}
+
+bool migrate_from_config(const Paths& paths, bool per_lock, std::string* error) {
+    if (!images_hooked(paths)) return false;
+    std::error_code ec;
+    if (fs::exists(paths.data / "mode.txt", ec)) return false;  // already on the new scheme
+    bool changed = false;
+    const std::string lock = read_setting(paths.config_json, kWallpaperKey);
+    if (same_path(lock, paths.lock_dir())) {
+        if (!choose_random(paths, per_lock, error)) return false;
+        changed = true;
+    } else if (same_path(lock, paths.wallpaper())) {
+        if (!copy_atomic(paths.wallpaper(), paths.lock_target(), error) ||
+            !set_name(paths.data / "mode.txt", "single", error) || !drop_our_setting(paths, kWallpaperKey, error))
+            return false;
+        changed = true;
+    } else if (!set_name(paths.data / "mode.txt", "stock", error)) {
+        return false;
+    }
+    if (same_path(read_setting(paths.config_json, kLogoKey), paths.logo())) {
+        if (!copy_atomic(paths.logo(), paths.logo_target(), error) || !drop_our_setting(paths, kLogoKey, error))
+            return false;
+        changed = true;
+    }
+    return changed;
 }
 
 } // namespace model

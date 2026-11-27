@@ -1,0 +1,31 @@
+#!/bin/sh
+# Wallpaper Picker (czwall): let the user replace the launcher's lock-screen image and start-up logo without root.
+# The launcher's own files are moved aside with dpkg-divert (so launcher updates land on the moved copies) and
+# replaced by symlinks into /var/lib/czwall, which the device's user owns. Undone by postrm on removal.
+set -e
+
+IMGS=/usr/share/APPLaunch/share/images
+SYS=/var/lib/czwall
+
+hook() {  # hook <launcher image> <our file>
+    img="$IMGS/$1"; ours="$SYS/$2"
+    if [ "$(dpkg-divert --listpackage "$img")" != czwall ]; then
+        dpkg-divert --package czwall --rename --divert "$img.czwall-stock" --add "$img"
+    fi
+    # Start from the stock image so the launcher never sees a missing file.
+    if [ ! -s "$ours" ] && [ -f "$img.czwall-stock" ]; then cp "$img.czwall-stock" "$ours"; fi
+    ln -sfn "$ours" "$img"
+}
+
+if [ "$1" = configure ]; then
+    # The user who installs it (the Store installs with sudo), else the first regular user.
+    owner="${SUDO_USER:-}"
+    if [ -z "$owner" ] || [ "$owner" = root ]; then owner="$(getent passwd 1000 | cut -d: -f1)"; fi
+    mkdir -p "$SYS"
+    if [ -d "$IMGS" ]; then
+        hook lockscreen.png lockscreen.png
+        hook logo_lcd.png logo.png
+    fi
+    if [ -n "$owner" ]; then chown -R "$owner": "$SYS"; fi
+fi
+exit 0

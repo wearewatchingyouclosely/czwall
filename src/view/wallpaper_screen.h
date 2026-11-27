@@ -24,8 +24,7 @@ public:
     void build();
     bool quit_requested() const { return quit_requested_; }
     // True once a setting was written: the launcher restarts on quit so it shows the new images.
-    // (Not when the launcher can't read the setting at all: the choice is only saved for a later launcher.)
-    bool launcher_restart_needed() const { return changed_ && support_.wallpaper; }
+    bool launcher_restart_needed() const { return changed_; }
     // Same as a key press on the device (used by the simulator's scripted runs).
     void press(uint32_t key, bool long_pressed = false) { handle_key(key, long_pressed); }
     bool busy_preparing() const { return sync_timer_ != nullptr; }
@@ -63,6 +62,7 @@ private:
 
     model::Paths paths_;
     model::LauncherSupport support_;
+    bool hooked_ = false;  // install step in place (launcher images point at our files)
     model::Current current_;
     std::vector<model::Picture> pictures_;
     std::vector<Row> rows_;

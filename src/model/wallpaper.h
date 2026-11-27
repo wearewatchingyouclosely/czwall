@@ -1,13 +1,18 @@
 /*
  * SPDX-License-Identifier: MIT
  *
- * Wallpaper model (no LVGL): where images live, fitting them to the screen, and the launcher setting.
+ * Wallpaper Picker model (no LVGL): where images live, fitting them to the screen, and handing them to the
+ * launcher.
  *
- * The launcher reads ~/.config/APPLaunch/config.json:
- *   { "lockscreen_wallpaper": "<file>" }   official launcher (after 0.6.111): one PNG, read at launcher start
- *   { "lockscreen_wallpaper": "<folder>" } locally patched launcher: a random PNG from the folder on every lock
- *   { "launcher_logo": "<file>" }          locally patched launcher: the start-up logo
- * A missing key means the packaged image. Both launchers only decode PNG, so every pick is converted.
+ * Works with the stock launcher: at install, the package diverts the launcher's own
+ *   /usr/share/APPLaunch/share/images/lockscreen.png   (lock screen, 320x150, read at launcher start)
+ *   /usr/share/APPLaunch/share/images/logo_lcd.png     (start-up logo, 320x170)
+ * to *.czwall-stock and puts symlinks there to /var/lib/czwall/{lockscreen,logo}.png, a folder the user owns.
+ * Choosing an image writes a fitted PNG there; the launcher shows it after its next start.
+ *
+ * Random: a launcher-start hook (ExecStartPre=/usr/bin/czwall --at-launcher-start) copies a different picture
+ * into place each time the launcher starts. With the locally patched launcher, which reads a folder from
+ * ~/.config/APPLaunch/config.json -> "lockscreen_wallpaper", it changes on every lock instead.
  */
 
 #pragma once
@@ -36,13 +41,21 @@ struct Paths {
     fs::path config_json;     // ~/.config/APPLaunch/config.json
     fs::path launcher_binary; // /usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch
     fs::path samples;         // packaged sample images, copied into `pictures` on first run
+    fs::path system_dir;      // /var/lib/czwall: what the launcher's images point at (user-owned)
+    fs::path launcher_images; // /usr/share/APPLaunch/share/images
 
     fs::path lock_dir() const { return data / "lock"; }          // fitted 320x150 copy of every picture
     fs::path wallpaper() const { return data / "wallpaper.png"; } // the single chosen wallpaper
-    fs::path logo() const { return data / "logo.png"; }           // the chosen start-up logo (320x170)
+    fs::path logo() const { return data / "logo.png"; }           // 0.1.x only: old logo copy (migrated)
+    fs::path lock_target() const { return system_dir / "lockscreen.png"; }
+    fs::path logo_target() const { return system_dir / "logo.png"; }
+    // The launcher's original images, moved aside at install (or the files themselves if not diverted).
+    fs::path stock_lock() const;
+    fs::path stock_logo() const;
 };
 
-// Real locations; CZWALL_HOME / CZWALL_LAUNCHER_BIN / CZWALL_SAMPLES override them (simulator, tests).
+// Real locations; CZWALL_HOME / CZWALL_LAUNCHER_BIN / CZWALL_SAMPLES / CZWALL_SYSTEM_DIR /
+// CZWALL_APPLAUNCH_ROOT override them (simulator, tests).
 Paths default_paths();
 
 // What the installed launcher can do, found by looking for the setting names inside its binary.
@@ -51,6 +64,10 @@ struct LauncherSupport {
     bool folder_and_logo = false; // the local patch: folders (random per lock) and "launcher_logo"
 };
 LauncherSupport detect_launcher(const fs::path& launcher_binary);
+
+// True when the install step is in place: the launcher's images are symlinks into system_dir and we can write
+// there. Without it nothing can be changed (the package's postinst sets it up).
+bool images_hooked(const Paths& paths);
 
 struct Picture {
     std::string name;      // file name, e.g. "aurora.jpg"
@@ -104,10 +121,6 @@ constexpr const char* kLogoKey = "launcher_logo";
 // (six of them: deeper than it is), and from "/" they are no-ops, so native checks see the real file too.
 std::string launcher_path(const fs::path& native);
 
-// Rewrites settings this app wrote before 0.1.3 (plain absolute paths) in launcher_path() form.
-// Returns true if the file changed.
-bool upgrade_settings(const Paths& paths, std::string* error);
-
 // Value of `key` in config.json, or "" when the file, the key or valid JSON is missing.
 std::string read_setting(const fs::path& config_json, const char* key);
 // Sets `key` to `value`, or removes it when `value` is empty. Keeps every other entry and its order;
@@ -116,21 +129,32 @@ bool write_setting(const fs::path& config_json, const char* key, const std::stri
 
 // ---- high-level actions --------------------------------------------------------------------------------
 
-// What's currently chosen, decoded from the setting.
+// What's currently chosen (kept in ~/.local/share/czwall: mode.txt, wallpaper.txt, logo.txt).
 struct Current {
-    enum class Kind { Stock, Single, Random, Other } lock = Kind::Stock;
-    std::string lock_source;   // for Single: the picture name it was made from (from data/source.txt)
+    enum class Kind { Stock, Single, Random } lock = Kind::Stock;
+    std::string lock_source;   // for Single: the picture name it was made from
     bool custom_logo = false;
     std::string logo_source;   // picture name the logo was made from
 };
 Current read_current(const Paths& paths);
 
-// Each returns false + error on failure; nothing is half-written.
+// Each returns false + error on failure; nothing is half-written. All need images_hooked().
 bool choose_single(const Paths& paths, const Picture& pic, std::string* error);
-bool choose_random(const Paths& paths, std::string* error);   // needs LauncherSupport::folder_and_logo
+// per_lock: the patched launcher re-picks from the folder on every lock (config setting); otherwise a picture
+// is copied into place now and again at every launcher start.
+bool choose_random(const Paths& paths, bool per_lock, std::string* error);
 bool choose_stock(const Paths& paths, std::string* error);
 bool choose_logo(const Paths& paths, const Picture& pic, std::string* error);
 bool choose_stock_logo(const Paths& paths, std::string* error);
+
+// Copies a random fitted picture (never the previous one when there's a choice) into lock_target().
+bool pick_random_now(const Paths& paths, std::string* error);
+// The launcher-start hook: re-picks when Random is on. Never fails loudly: returns false only for logging.
+bool at_launcher_start(const Paths& paths, std::string* error);
+
+// Moves 0.1.0-0.1.3 state (config-file paths into ~/.local/share/czwall) to the system_dir files.
+// Returns true if anything changed (the launcher then needs a restart).
+bool migrate_from_config(const Paths& paths, bool per_lock, std::string* error);
 
 // ---- template implementation ---------------------------------------------------------------------------
 
