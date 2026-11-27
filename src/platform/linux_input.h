@@ -19,6 +19,8 @@ using GlobalKeyListener = bool (*)(uint32_t key,
                                    void* user_data);
 
 void init_key_input(lv_display_t* display);
+// Discards queued key events and resets press/long-press state (call after another app had the keyboard).
+void drain_key_input();
 void attach_key_router(lv_indev_t* indev);
 void set_nav_shortcut_mode(bool enabled);
 void register_nav_button(size_t index, lv_obj_t* button);

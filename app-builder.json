@@ -1,22 +1,27 @@
 {
-  "app_name": "Template",
-  "package_name": "czwall",
-  "version": "0.2.1",
-  "description": "Template Application for CardputerZero",
-
+  "app_name": "All Apps",
+  "package_name": "allapps",
+  "version": "1.0.0",
+  "description": "Every launcher app in one list, including the ones hidden in Settings",
   "store": {
-    "summary": "TODO: one line about your app (placeholders are auto-rejected)",
-    "description": "TODO: a longer description for the store detail page. Every TODO field in this store section must be replaced before publishing — the store validator rejects unedited template metadata.",
-    "categories": ["TODO: pick 1-2 real categories from docs/APP_BUILDER_JSON.md"],
-    "screenshots": [
-      "screenshot/app-simulator-dark-darwin.png",
-      "screenshot/app-simulator-light-darwin.png"
+    "summary": "Every app in one list: run hidden apps, show or hide them on home",
+    "description": "All Apps lists every app on your CardputerZero, including the ones switched off in Settings > Launcher, the launcher's own pages (Calculator, Snake, Python...) and apps from the Store.\n\nEnter runs the selected app and brings you back to the list when it closes. Space shows or hides an app on the home carousel (applied when you quit, the launcher restarts once). Labels show where each app comes from: built-in, store app or always on.\n\nKeys: F/X move, Z/C page, Enter run, Space show/hide, hold ESC to quit.\n\nNote: the stock launcher always shows apps installed from the Store, so All Apps can run those but not hide them.",
+    "categories": [
+      "System Tools"
     ],
-    "icon": "assets/images/czwall.png",
-    "license": "TODO: an SPDX id, e.g. MIT",
-    "source_repo": "https://github.com/CardputerZero/Template",
-    "author": { "github": "TODO-your-github-login", "display_name": "TODO: Your Name" },
-    "share_code": "TODO",
+    "screenshots": [
+      "screenshots/listing-1.png",
+      "screenshots/listing-2.png",
+      "screenshots/listing-3.png"
+    ],
+    "icon": "assets/store/icon.png",
+    "license": "MIT",
+    "source_repo": "https://github.com/wearewatchingyouclosely/allapps",
+    "author": {
+      "github": "wearewatchingyouclosely",
+      "display_name": "WAWYC"
+    },
+    "share_code": "APPS",
     "permissions": {
       "camera": false,
       "microphone": false,

@@ -191,6 +191,19 @@ uint32_t map_evdev_key(uint16_t code) {
             return LV_KEY_LEFT;
         case KEY_RIGHT:
             return LV_KEY_RIGHT;
+        case KEY_UP:
+            return LV_KEY_UP;
+        case KEY_DOWN:
+            return LV_KEY_DOWN;
+        case KEY_ENTER:
+        case KEY_KPENTER:
+            return LV_KEY_ENTER;
+        case KEY_SPACE:
+            return ' ';
+        case KEY_F:
+            return 'f';
+        case KEY_X:
+            return 'x';
         case KEY_Z:
             return 'z';
         case KEY_C:
@@ -225,7 +238,8 @@ bool has_nav_keys(int fd) {
         return (key_bits[code / bits_per_word] & (1UL << (code % bits_per_word))) != 0;
     };
 
-    return has_key(KEY_ESC) || has_key(KEY_LEFT) || has_key(KEY_RIGHT) || has_key(KEY_Z) ||
+    return has_key(KEY_ESC) || has_key(KEY_LEFT) || has_key(KEY_RIGHT) || has_key(KEY_UP) ||
+           has_key(KEY_DOWN) || has_key(KEY_ENTER) || has_key(KEY_Z) ||
            has_key(KEY_C) || has_key(KEY_4) || has_key(KEY_5) || has_key(KEY_6) ||
            has_key(KEY_7) || has_key(KEY_8) || has_key(KEY_SYSRQ) || has_key(KEY_HELP);
 }
@@ -355,6 +369,36 @@ void init_key_input(lv_display_t* display) {
 #else
     LV_UNUSED(display);
 #endif
+}
+
+void drain_key_input() {
+#if !USE_DESKTOP
+    // Keys pressed while another app had the screen are still queued in our evdev fds; drop them so
+    // they don't replay into our UI (e.g. the ESC that closed the other app).
+    for (auto* indev = lv_indev_get_next(nullptr); indev; indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_read_cb(indev) != evdev_read_cb) {
+            continue;
+        }
+        auto* keypad = static_cast<EvdevKeypad*>(lv_indev_get_driver_data(indev));
+        if (!keypad || keypad->fd < 0) {
+            continue;
+        }
+        input_event input{};
+        while (read(keypad->fd, &input, sizeof(input)) == sizeof(input)) {
+        }
+        keypad->state = LV_INDEV_STATE_RELEASED;
+        keypad->router_event_pending = false;
+        keypad->router_pressed = false;
+        lv_indev_reset(indev, nullptr);
+    }
+#endif
+    pressed_key = 0;
+    pressed_key_consumed = false;
+    long_press_sent = false;
+    last_key_pressed = false;
+    if (long_press_timer) {
+        lv_timer_pause(long_press_timer);
+    }
 }
 
 void attach_key_router(lv_indev_t* indev) {
