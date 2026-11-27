@@ -267,17 +267,24 @@ bool load_image(const fs::path& path, Image& out, std::string* error) {
         if (error) *error = "too large (" + std::to_string(w) + "x" + std::to_string(h) + ")";
         return false;
     }
-    unsigned char* data = stbi_load(path.c_str(), &w, &h, &comp, 4);
+    // Only images with alpha are decoded as RGBA (to flatten them); everything else straight to RGB.
+    const bool alpha = comp == 2 || comp == 4;
+    unsigned char* data = stbi_load(path.c_str(), &w, &h, &comp, alpha ? 4 : 3);
     if (!data) {
         if (error) *error = std::string("can't decode: ") + stbi_failure_reason();
         return false;
     }
     out.width = w;
     out.height = h;
-    out.rgb.resize(static_cast<size_t>(w) * h * 3);
-    for (size_t i = 0, n = static_cast<size_t>(w) * h; i < n; ++i) {
-        const unsigned a = data[i * 4 + 3];  // transparent areas become black (the lock screen's background)
-        for (int c = 0; c < 3; ++c) out.rgb[i * 3 + c] = static_cast<uint8_t>(data[i * 4 + c] * a / 255);
+    const size_t n = static_cast<size_t>(w) * h;
+    if (alpha) {
+        out.rgb.resize(n * 3);
+        for (size_t i = 0; i < n; ++i) {
+            const unsigned a = data[i * 4 + 3];  // transparent areas become black (the lock screen's background)
+            for (int c = 0; c < 3; ++c) out.rgb[i * 3 + c] = static_cast<uint8_t>(data[i * 4 + c] * a / 255);
+        }
+    } else {
+        out.rgb.assign(data, data + n * 3);
     }
     stbi_image_free(data);
     return true;

@@ -26,8 +26,9 @@ constexpr int kLockWidth = 320;
 constexpr int kLockHeight = 150;
 constexpr int kLogoWidth = 320;
 constexpr int kLogoHeight = 170;
-// Refuse sources bigger than this before decoding (a 40 MP photo is ~160 MB of RGBA on a 352 MiB device).
-constexpr uint64_t kMaxSourcePixels = 6000ull * 6000ull;
+// Refuse sources bigger than this before decoding. Peak memory is ~6-7 bytes per source pixel (decoded copy +
+// our RGB copy), so 12.5 MP (a 12 MP phone photo fits) peaks under 90 MB; the device has ~120 MB free.
+constexpr uint64_t kMaxSourcePixels = 4096ull * 3072ull;
 
 struct Paths {
     fs::path pictures;        // ~/Wallpapers: the user drops PNG/JPG files here

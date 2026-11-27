@@ -208,6 +208,10 @@ uint32_t map_evdev_key(uint16_t code) {
             return 'z';
         case KEY_C:
             return 'c';
+        case KEY_L:
+            return 'l';
+        case KEY_P:
+            return 'p';
         case KEY_4:
             return '4';
         case KEY_5:
