@@ -12,7 +12,8 @@
     "screenshots": [
       "screenshots/listing-1.png",
       "screenshots/listing-2.png",
-      "screenshots/listing-3.png"
+      "screenshots/listing-3.png",
+      "screenshots/listing-4.png"
     ],
     "icon": "assets/store/icon.png",
     "license": "MIT",

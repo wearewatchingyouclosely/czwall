@@ -148,3 +148,6 @@ temp/
 
 # TODOS
 TODO
+
+# Review videos (posted to the Store PR, not kept in git)
+*.mp4
